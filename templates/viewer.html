@@ -859,17 +859,6 @@ async function loadIndividual(pid) {
       </div>
     </div>
     <div class="card">
-      <div class="card-header-row">
-        <h2>事前・事後 正答率推移</h2>
-        <div class="filter-btns">
-          <button class="group-filter-btn active" data-tl="both"     onclick="setTimelineFilter('both')">両方</button>
-          <button class="group-filter-btn"        data-tl="baseline" onclick="setTimelineFilter('baseline')">事前</button>
-          <button class="group-filter-btn"        data-tl="test"     onclick="setTimelineFilter('test')">事後</button>
-        </div>
-      </div>
-      <div class="chart-wrap"><canvas id="chartTimeline"></canvas></div>
-    </div>
-    <div class="card">
       <h2>事前→事後 連続推移</h2>
       <div class="chart-wrap"><canvas id="chartIndivFlow" style="max-height:320px"></canvas></div>
     </div>
@@ -879,43 +868,10 @@ async function loadIndividual(pid) {
     </div>
   `;
 
-  // 推移グラフ: baseline/test のみ対象
-  const scalePhaseMap = {};
-  timeline.forEach(r => {
-    if (r.phase !== 'baseline' && r.phase !== 'test') return;
-    const key = `${r.scale}__${r.phase}`;
-    if (!scalePhaseMap[key]) scalePhaseMap[key] = { scale: r.scale, phase: r.phase, points: [] };
-    scalePhaseMap[key].points.push({ x: r.practiced_at.substring(0,10), y: r.accuracy });
-  });
-
+  // タイムライン算出用: baseline/test のみ対象
   const allDates = [...new Set(timeline.filter(r=>r.phase==='baseline'||r.phase==='test').map(r=>r.practiced_at.substring(0,10)))].sort();
   // 1セット分（SET_LENGTH_DAYS日）は、データがまだ無い日も含めて最初から表示する
   const dayCount = Math.max(SET_LENGTH_DAYS, allDates.length);
-  const dayLabels = Array.from({length: dayCount}, (_, i) => `Day${i + 1}`);
-  const datasets = [];
-  let ci = 0;
-  for (const [key, val] of Object.entries(scalePhaseMap)) {
-    const isTest = val.phase === 'test';
-    const baseColor = colorFor(Math.floor(ci / 2));
-    const data = Array.from({length: dayCount}, (_, i) => {
-      const d = allDates[i];
-      if (d == null) return null;
-      const pts = val.points.filter(p => p.x === d);
-      return pts.length ? Math.round(pts.reduce((a,p)=>a+p.y,0)/pts.length*10)/10 : null;
-    });
-    datasets.push({
-      label: `${val.scale} ${isTest ? '事後' : '事前'}`,
-      data,
-      borderColor: baseColor,
-      backgroundColor: baseColor.replace(/[\d.]+\)$/, '0.1)'),
-      borderDash: isTest ? [] : [6,3],
-      borderWidth: 2,
-      pointRadius: 4,
-      spanGaps: true,
-      tension: 0.2,
-    });
-    ci++;
-  }
 
   // 個人 事前→事後 連続推移グラフ
   destroyChart('indivFlow');
@@ -966,61 +922,6 @@ async function loadIndividual(pid) {
     });
   }
 
-  destroyChart('timeline');
-  const ctx = document.getElementById('chartTimeline').getContext('2d');
-  const cfgT = tabDefaults();
-  const allVals = datasets.flatMap(d => d.data.filter(v => v !== null));
-  const yMin = Math.max(0,  Math.floor((Math.min(...allVals) - 5) / 5) * 5);
-  const yMax = Math.min(100, Math.ceil ((Math.max(...allVals) + 5) / 5) * 5);
-  cfgT.scales.x = { ticks: { color: '#8892a4' }, grid: { color: '#2a3a5c' } };
-  cfgT.scales.y = { min: yMin, max: yMax, ticks: { color: '#8892a4', callback: v => v+'%' }, grid: { color: '#2a3a5c' } };
-  cfgT.plugins = cfgT.plugins || {};
-  cfgT.plugins.legend = {
-    labels: {
-      boxWidth: 12, boxHeight: 12,
-      generateLabels: chart => {
-        const all = Chart.defaults.plugins.legend.labels.generateLabels(chart);
-        const visTest     = all.filter(i => i.text.endsWith('事後') && !chart.data.datasets[i.datasetIndex]?.hidden);
-        const visBaseline = all.filter(i => i.text.endsWith('事前') && !chart.data.datasets[i.datasetIndex]?.hidden);
-        const toShow = visTest.length > 0 ? visTest : visBaseline;
-        return toShow.map(i => ({ ...i, text: i.text.replace(/ (事後|事前)$/, '') }));
-      }
-    }
-  };
-  cfgT.plugins.tooltip = {
-    callbacks: {
-      title: items => `${dayLabels[items[0].dataIndex]}（${allDates[items[0].dataIndex]}）`
-    }
-  };
-  charts['timeline'] = new Chart(ctx, {
-    type: 'line',
-    data: { labels: dayLabels, datasets },
-    options: { ...cfgT, responsive: true }
-  });
-  // 線種説明
-  const wrap = ctx.canvas.closest('.chart-wrap');
-  const existing = wrap.querySelector('.line-legend');
-  if (!existing) {
-    const note = document.createElement('p');
-    note.className = 'line-legend';
-    note.innerHTML = '<span class="ll-dash">事前</span><span class="ll-solid">事後</span>';
-    wrap.appendChild(note);
-  }
-}
-
-function setTimelineFilter(mode) {
-  document.querySelectorAll('[data-tl]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tl === mode);
-  });
-  const chart = charts['timeline'];
-  if (!chart) return;
-  chart.data.datasets.forEach(ds => {
-    const isTest = ds.label.endsWith('事後');
-    if (mode === 'both')     ds.hidden = false;
-    else if (mode === 'test')     ds.hidden = !isTest;
-    else if (mode === 'baseline') ds.hidden = isTest;
-  });
-  chart.update();
 }
 
 function buildSessionTable(timeline) {

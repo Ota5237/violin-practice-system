@@ -5685,7 +5685,6 @@ function highlightStatsResearchRows(ids) {
 // ===========================
 const SET_LENGTH_DAYS = 7; // 1セット（研究の1クール）の長さ（日数）。運用ルールが変わったらここを変更する
 let researchAnalysisData  = [];
-let chartDayProgress      = null;
 let chartImprovement      = null;
 let chartByScale          = null;
 let chartSubjects         = null;
@@ -5748,23 +5747,6 @@ function renderResearchAnalysisCharts() {
 
   const scales = Object.keys(scaleSummary);
   const palette = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4'];
-
-  // --- グラフ1: 日別 事前/事後 推移（全音階） ---
-  // X軸は「day{N}B（Before=事前）」「day{N}A（After=事後）」を日ごとに並べた1本の軸にする
-  // （「◯◯ 事前」「◯◯ 事後」と音階ごとに2本線を引くより、凡例が短くなり見やすいため）
-  const ctx1 = document.getElementById('chartResearchDayProgress').getContext('2d');
-  if (chartDayProgress) chartDayProgress.destroy();
-  const dayProgressLabels = days.flatMap(d => [`day${d}B`, `day${d}A`]);
-  const ds1 = scales.map((scale, si) => {
-    const col = palette[si % palette.length];
-    const { baseline, test } = scaleSummary[scale];
-    const values = days.flatMap((_, i) => [baseline[i], test[i]]);
-    return { label: scale, data: values, borderColor: col, backgroundColor: col+'33', tension: 0, spanGaps: true };
-  });
-  chartDayProgress = new Chart(ctx1, { type: 'line', data: { labels: dayProgressLabels, datasets: ds1 },
-    options: { layout: { padding: { top: 8 } },
-               scales: { y: { min: 0, max: 100, title: { display: true, text: '正答率 (%)' } } },
-               plugins: { legend: { position: 'bottom' } } } });
 
   // --- グラフ2: 1日ごとの改善量（事後 − 事前） ---
   const ctx2 = document.getElementById('chartResearchImprovement').getContext('2d');
