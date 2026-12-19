@@ -155,6 +155,11 @@ main { flex: 1; overflow-y: auto; padding: 20px; }
 .loading { color: var(--muted); text-align: center; padding: 32px; font-size: .9rem; }
 .empty   { color: var(--muted); text-align: center; padding: 24px; font-size: .85rem; }
 
+.dataset-switch { display:flex; gap:4px; padding:8px 10px 4px; }
+.dataset-btn { flex:1; background:none; border:1px solid var(--border); color:var(--muted); padding:4px 6px; border-radius:4px; font-size:.75rem; cursor:pointer; transition:all .15s; font-family:inherit; }
+.dataset-btn:hover { border-color:var(--accent); color:var(--accent); }
+.dataset-btn.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+
 @media (max-width: 640px) {
   aside { display: none; }
   aside.open { display: block; width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
@@ -179,6 +184,10 @@ main { flex: 1; overflow-y: auto; padding: 20px; }
 <div class="layout">
   <aside id="sidebar">
     <div class="sidebar-title">被験者一覧</div>
+    <div class="dataset-switch">
+      <button class="dataset-btn" id="dsBtnNew" onclick="setDataset('new')">新データ</button>
+      <button class="dataset-btn" id="dsBtnLegacy" onclick="setDataset('legacy')">1001-2004</button>
+    </div>
     <ul class="subject-list" id="subjectList"><li class="loading">読み込み中…</li></ul>
   </aside>
 
@@ -259,7 +268,9 @@ main { flex: 1; overflow-y: auto; padding: 20px; }
 <script>
 // ─── グローバル状態 ─────────────────────────────────────────────────
 const SET_LENGTH_DAYS = 7; // 1セット（研究の1クール）の長さ（日数）。運用ルールが変わったらここを変更する
-let subjects = [];
+let allSubjects = []; // 全被験者（APIから取得した全件）
+let subjects = [];   // 現在表示中データセットの被験者
+let currentDataset = 'new'; // 'new' | 'legacy'
 let selectedSubject = null;
 let groupStats = null;
 let selectedDay = null; // null=全日 | 数値=指定日
@@ -318,7 +329,31 @@ function toggleSidebar() {
 
 // ─── 被験者一覧 ──────────────────────────────────────────────────────
 async function loadSubjects() {
-  subjects = await api('/api/viewer/subjects') || [];
+  allSubjects = await api('/api/viewer/subjects') || [];
+  subjects = allSubjects.filter(s => !s.is_legacy);
+  // 新データが空なら旧データにフォールバック
+  if (!subjects.length && allSubjects.length) {
+    currentDataset = 'legacy';
+    subjects = allSubjects.filter(s => s.is_legacy);
+  }
+  updateDatasetBtns();
+  renderSubjectList();
+}
+
+function setDataset(ds) {
+  currentDataset = ds;
+  subjects = allSubjects.filter(s => ds === 'legacy' ? s.is_legacy : !s.is_legacy);
+  updateDatasetBtns();
+  renderSubjectList();
+  loadGroupStats();
+}
+
+function updateDatasetBtns() {
+  document.getElementById('dsBtnNew').classList.toggle('active', currentDataset === 'new');
+  document.getElementById('dsBtnLegacy').classList.toggle('active', currentDataset === 'legacy');
+}
+
+function renderSubjectList() {
   const ul = document.getElementById('subjectList');
   if (!subjects.length) { ul.innerHTML = '<li class="empty">被験者なし</li>'; return; }
   const withFree    = subjects.filter(s => s.with_practice === 'yes');
@@ -328,6 +363,12 @@ async function loadSubjects() {
     ? `<li class="subject-group-header">${label}</li>` + list.map(makeItem).join('')
     : '';
   ul.innerHTML = makeGroup('アプリ練習あり', withFree) + makeGroup('アプリ練習なし', withoutFree);
+  // 選択中の被験者を復元
+  if (selectedSubject) {
+    ul.querySelectorAll('li[data-id]').forEach(li => {
+      li.classList.toggle('active', parseInt(li.dataset.id) === selectedSubject.id);
+    });
+  }
 }
 
 function selectSubject(id) {
@@ -566,6 +607,7 @@ async function loadGroupStats() {
   const params = new URLSearchParams();
   if (scaleFilter) params.set('scale', scaleFilter);
   else if (phaseFilter) params.set('phase', phaseFilter);
+  if (subjects.length) params.set('ids', subjects.map(s => s.id).join(','));
   const qs = params.toString() ? `?${params.toString()}` : '';
   [groupStats, groupTimeline] = await Promise.all([
     api('/api/viewer/group-stats' + qs),
@@ -712,7 +754,9 @@ function renderGroupStats() {
 
   // 被験者別 推移 折れ線グラフ
   destroyChart('groupTimeline');
-  if (groupTimeline) {
+  // このグラフのカード（canvas#chartGroupTimeline）はHTMLから外されている場合がある。
+  // 無いときに描画しようとするとエラーになり、以降の音階別・連続推移グラフまで描画されなくなるので飛ばす
+  if (groupTimeline && document.getElementById('chartGroupTimeline')) {
     const filteredTl = groupTimeline.filter(s =>
       groupFilter === 'all'   ? true :
       groupFilter === 'free'  ? s.with_practice :

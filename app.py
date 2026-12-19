@@ -91,7 +91,7 @@ def init_db():
                 step_hold_general   TEXT NOT NULL DEFAULT 'no',
                 pass_threshold      INTEGER NOT NULL DEFAULT 80,
                 correct_cents       INTEGER NOT NULL DEFAULT 15,
-                close_cents         INTEGER NOT NULL DEFAULT 35,
+                close_cents         INTEGER NOT NULL DEFAULT 25,
                 verify_mode_direction TEXT    NOT NULL DEFAULT 'up',
                 verify_mode_bpm        INTEGER NOT NULL DEFAULT 60,
                 verify_mode_step_hold     TEXT NOT NULL DEFAULT 'instant',
@@ -110,7 +110,7 @@ def init_db():
         if 'correct_cents' not in existing_settings_cols:
             conn.execute("ALTER TABLE app_settings ADD COLUMN correct_cents INTEGER NOT NULL DEFAULT 15")
         if 'close_cents' not in existing_settings_cols:
-            conn.execute("ALTER TABLE app_settings ADD COLUMN close_cents INTEGER NOT NULL DEFAULT 35")
+            conn.execute("ALTER TABLE app_settings ADD COLUMN close_cents INTEGER NOT NULL DEFAULT 25")
         if 'verify_mode_direction' not in existing_settings_cols:
             conn.execute("ALTER TABLE app_settings ADD COLUMN verify_mode_direction TEXT NOT NULL DEFAULT 'up'")
         if 'verify_mode_bpm' not in existing_settings_cols:
@@ -723,7 +723,8 @@ def save_history():
     notes_total   = data.get('notes_total', 0)
     note_results  = data.get('note_results') or []
     accuracy      = round(notes_correct / notes_total * 100, 1) if notes_total > 0 else 0.0
-    practiced_at  = datetime.now().strftime('%Y/%m/%d %H:%M')
+    day_offset    = int(data.get('day_offset', 0))
+    practiced_at  = (datetime.now() + timedelta(days=day_offset)).strftime('%Y/%m/%d %H:%M')
 
     # 被験者の事前演奏・テスト演奏を、通常の練習と区別して記録するためのタグ。
     # 事前演奏(baseline)・テスト演奏(test)以外（自由練習や一般の練習）はすべてpracticeとして扱う
@@ -1494,6 +1495,7 @@ def viewer_subjects():
                 'phase1_scales': [s for s in phase1 if s],
                 'phase2_scales': [s for s in phase2 if s],
                 'with_practice': wp_row['with_practice'] if wp_row else 'no',
+                'is_legacy': p['id'] <= 29,
             })
     return jsonify(result)
 
@@ -1539,12 +1541,15 @@ def viewer_group_stats():
         return jsonify({'error': '権限がありません'}), 403
     scale = request.args.get('scale', '')
     phase = request.args.get('phase', '')
+    ids_param = request.args.get('ids', '')
+    id_list = [int(i) for i in ids_param.split(',') if i.strip().isdigit()] if ids_param else []
     phase_scale_names  = get_phase_scale_names(int(phase)) if phase in ('1', '2') else []
     filter_scale_names = [scale] if scale else phase_scale_names
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         scale_cond = f"AND h.scale IN ({','.join('?' * len(filter_scale_names))})" if filter_scale_names else ''
-        params = list(filter_scale_names)
+        ids_cond   = f"AND p.id IN ({','.join('?' * len(id_list))})" if id_list else ''
+        params = list(filter_scale_names) + id_list
         # 被験者ごとのbaseline/test平均 + アプリ練習有無
         subject_rows = conn.execute(f'''
             SELECT p.id, p.name,
@@ -1554,12 +1559,13 @@ def viewer_group_stats():
                     WHERE s.profile_id = p.id ORDER BY s.step_order LIMIT 1) as with_practice
             FROM profiles p
             JOIN history h ON h.profile_id = p.id
-            WHERE p.is_subject='yes' AND h.phase IN ('baseline','test') {scale_cond}
+            WHERE p.is_subject='yes' AND h.phase IN ('baseline','test') {scale_cond} {ids_cond}
             GROUP BY p.id
             ORDER BY p.id
         ''', params).fetchall()
         # 音階別baseline/test平均（フェーズ指定時はそのフェーズの音階だけ、未指定なら常に全音階）
-        by_scale_cond = f"AND h.scale IN ({','.join('?' * len(phase_scale_names))})" if phase_scale_names else ''
+        by_scale_cond   = f"AND h.scale IN ({','.join('?' * len(phase_scale_names))})" if phase_scale_names else ''
+        ids_cond_scale  = f"AND p.id IN ({','.join('?' * len(id_list))})" if id_list else ''
         scale_rows = conn.execute(f'''
             SELECT h.scale,
                    AVG(CASE WHEN h.phase='baseline' THEN h.accuracy END) as baseline_avg,
@@ -1567,10 +1573,10 @@ def viewer_group_stats():
                    COUNT(*) as count
             FROM history h
             JOIN profiles p ON p.id = h.profile_id
-            WHERE p.is_subject='yes' AND h.mode='tempo' AND h.phase IN ('baseline','test') {by_scale_cond}
+            WHERE p.is_subject='yes' AND h.mode='tempo' AND h.phase IN ('baseline','test') {by_scale_cond} {ids_cond_scale}
             GROUP BY h.scale
             ORDER BY h.scale
-        ''', phase_scale_names).fetchall()
+        ''', phase_scale_names + id_list).fetchall()
 
     subjects = []
     improvements = []
@@ -1598,11 +1604,15 @@ def viewer_group_timeline():
         return jsonify({'error': '権限がありません'}), 403
     scale = request.args.get('scale', '')
     phase = request.args.get('phase', '')
+    ids_param = request.args.get('ids', '')
+    id_list = [int(i) for i in ids_param.split(',') if i.strip().isdigit()] if ids_param else []
     filter_scale_names = [scale] if scale else (get_phase_scale_names(int(phase)) if phase in ('1', '2') else [])
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
+        ids_cond = f"AND id IN ({','.join('?' * len(id_list))})" if id_list else ''
         profiles = conn.execute(
-            "SELECT id, name FROM profiles WHERE is_subject='yes' ORDER BY id"
+            f"SELECT id, name FROM profiles WHERE is_subject='yes' {ids_cond} ORDER BY id",
+            id_list
         ).fetchall()
         result = []
         for p in profiles:

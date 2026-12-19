@@ -62,7 +62,7 @@ class PitchDetector {
     let rms = 0;
     for (let i = 0; i < SIZE; i++) rms += buffer[i] * buffer[i];
     rms = Math.sqrt(rms / SIZE);
-    if (rms < 0.01) return -1;
+    if (rms < 0.02) return -1;
 
     let r1 = 0, r2 = SIZE - 1;
     const threshold = 0.2;
@@ -81,19 +81,39 @@ class PitchDetector {
       }
     }
 
+    // バイオリンの音域（G3=196Hz〜E7=2637Hz）に対応するラグ範囲に限定する
+    // これにより音域外の超低音や超高音への誤検知を防ぐ
+    const minLag = Math.floor(sampleRate / 2637); // E7（最高音）
+    const maxLag = Math.ceil(sampleRate / 196);   // G3（最低音）
+
     let d = 0;
-    while (c[d] > c[d + 1]) d++;
+    while (d + 1 < buf2.length && c[d] > c[d + 1]) d++;
     let maxval = -1, maxpos = -1;
-    for (let i = d; i < buf2.length; i++) {
+    const searchStart = Math.max(d, minLag);
+    const searchEnd   = Math.min(buf2.length, maxLag + 1);
+    for (let i = searchStart; i < searchEnd; i++) {
       if (c[i] > maxval) { maxval = c[i]; maxpos = i; }
     }
 
-    let T0 = maxpos;
-    const x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
-    const a = (x1 + x3 - 2 * x2) / 2;
-    const b = (x3 - x1) / 2;
-    if (a) T0 -= b / (2 * a);
+    if (maxpos <= 0) return -1;
 
+    // 倍音誤検知の抑制：検出した周期の半分（1オクターブ上）にも高い相関があれば
+    // そちらを採用する。バイオリンは倍音が強いので閾値を0.8に設定
+    const halfPos = Math.round(maxpos / 2);
+    if (halfPos >= minLag && c[halfPos] > 0.8 * maxval) {
+      maxpos = halfPos;
+    }
+
+    let T0 = maxpos;
+    // 境界チェック：T0が端にある場合はパラボラ補間をスキップ
+    if (T0 > 0 && T0 < buf2.length - 1) {
+      const x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
+      const a = (x1 + x3 - 2 * x2) / 2;
+      const b = (x3 - x1) / 2;
+      if (a) T0 -= b / (2 * a);
+    }
+
+    if (T0 <= 0) return -1;
     return sampleRate / T0;
   }
 }

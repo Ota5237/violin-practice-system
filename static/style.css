@@ -1042,6 +1042,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   margin-right: 5px; vertical-align: middle;
 }
 .result-legend .dot.correct { background: var(--success); }
+.result-legend .dot.close   { background: var(--warning); }
 .result-legend .dot.wrong   { background: var(--danger); }
 .result-legend .dot.retry   { background: var(--warning); }
 
@@ -1067,6 +1068,12 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   background: rgba(212, 162, 78, 0.08);
 }
 .result-chip.retry .result-chip-sub { color: var(--warning); }
+
+.result-chip.close {
+  border-color: var(--warning);
+  background: rgba(212, 162, 78, 0.08);
+}
+.result-chip.close .result-chip-sub { color: var(--warning); }
 
 .result-chip.wrong {
   border-color: var(--danger);

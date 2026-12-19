@@ -76,7 +76,7 @@ let signupEnabled = 'yes'; // ログイン画面から新規アカウント作�
 let stepHoldGeneral = 'no'; // 管理者以外のアカウントにも1音ずつモードの「保持判定」を適用するか：'yes'/'no'（管理者が設定を切り替える）
 let passThreshold = 80; // 被験者アカウントのテンポ練習の合格基準（100点満点中の点数。管理者が設定を切り替える）
 let correctCents = 15; // 「正解」と判定する音程のズレ幅（セント以内）。1音ずつ・テンポ・点数計算すべてで使う（管理者が設定を切り替える）
-let closeCents   = 35; // 「惜しい」と判定する音程のズレ幅（セント以内）。これを超えたら「ズレ大」（管理者が設定を切り替える）
+let closeCents   = 25; // 「惜しい」と判定する音程のズレ幅（セント以内）。これを超えたら「ズレ大」（管理者が設定を切り替える）
 let verifyModeDirection = 'up'; // 検証モード（管理者が自分で被験者フローを体験するとき）の練習タイプ。設定タブで変更する
 let verifyModeBpm       = 60;   // 検証モードのテンポ。設定タブで変更する
 let verifyModeStepHold     = 'instant'; // 検証モードで1音ずつ練習になったときの正解判定方式。設定タブで変更する
@@ -92,17 +92,22 @@ let verifyModeClearedStages = new Set(); // 検証モードで今回合格済み
 let subjectProtocolActive = false; // 今ログイン中のアカウントがこのプロトコルの対象か
 let adminExperiencing     = false; // 管理者が「自分で体験する」でこのプロトコルを一時的に試している最中か
 let subjectAutoAdvanceTimer = null; // プロトコルの自動進行（次のフェーズへのsetTimeout）ID。中断時に解除するため保持
+let subjectAdvanceAction    = null; // 「次へ進む」ボタンを押したときに実行する処理
 const SUBJECT_ROADMAP_LENGTH = 16; // 被験者ステップ数（4音階・2ペア×4日×2音階。サーバー側のSUBJECT_ROADMAP_LENGTHと合わせる）
 let subjectRoadmapSteps = []; // ロードマップの各ステップ { step_order, category_key, scale_id, direction, bpm }
 let subjectRoadmapIndex = 0;  // 現在挑戦中のステップ（0始まり）
 let subjectStagePhase   = 'baseline'; // 今のステップ内のフェーズ：'baseline'（事前演奏）｜'practice'（自由練習）｜'test'（テスト演奏）
 let subjectLastWrongEntries = []; // 直前のテスト演奏で×・△だった音（「苦手な音を練習する」用。ページ遷移やログインのたびにリセットされる）
+let subjectNextDayOffset = 0; // 「翌日分を今日練習する」が押されたときに積算される日付オフセット（1以上なら翌日以降の日付で記録）
 
 // テンポモード用
 let tempoInterval  = null; // メトロノームのsetInterval ID（stopPractice等で止めるために保持）
 let countTimer     = null; // 開始前カウントダウンのsetInterval ID
 let notesCorrect   = 0;    // 今回の練習で正解した音の数（正答率の計算に使う）
-let detectedFreqNow = null; // テンポモードで「直近に検出できた周波数」を一時保存しておく変数
+let detectedFreqNow = null;   // テンポモードで「直近に検出できた周波数」を一時保存しておく変数
+let beatSampleCorrect = 0;   // 今の拍で正解音域に入っていたサンプル数（±correctCents以内）
+let beatSampleClose   = 0;   // 今の拍で「惜しい」音域に入っていたサンプル数（correctCents超〜closeCents以内）
+let beatSampleTotal   = 0;   // 今の拍でマイクが検出できたサンプル数（無音は含まない）
 let practiceResults = []; // 結果画面の詳細表示用：今回の練習で音ごとに何が起きたかの記録
 let currentNoteMissed = false; // 1音ずつモードで、今の音を一発で取れず「惜しい/ズレ大」を経由したか
 let showCurrentGlow = true; // 音符トラックの「今弾く音」の光り方を出すかどうか（テンポモードのカウントダウン中はfalseにする）
@@ -542,6 +547,14 @@ function startTempoMode(bpmOverride) {
   activeSource.start((freq) => {
     detectedFreqNow = freq;
     document.getElementById('resultFreq').textContent = `周波数: ${freq.toFixed(1)} Hz`;
+    // 本番中のみ、ターゲット音との一致度をサンプルとして積算する
+    if (isPracticing && currentIndex < practiceNotes.length) {
+      const nd = scalesData.notes[practiceNotes[currentIndex].note];
+      const ca = Math.abs(1200 * Math.log2(freq / nd.freq));
+      beatSampleTotal++;
+      if (ca <= correctCents) beatSampleCorrect++;
+      else if (ca <= closeCents) beatSampleClose++;
+    }
   });
 
   const LOOKAHEAD = 0.1; // 100ms先まで予約
@@ -811,32 +824,46 @@ function clearMetronomeVisual() {
 // テンポモードで、直前の拍の間にマイクが拾えていた周波数(detectedFreqNow)を
 // 「弾くべきだった音」と比較し、✅/❌を表示してから次の音へインデックスを進める。
 // （1音ずつモードと違って正解を待たず、必ず1拍ごとに進む）
+// 一拍の中でターゲット音域に入っていたサンプルの割合がこれ以上なら正解
+const BEAT_RATIO_THRESHOLD = 0.4;
+// この件数未満のサンプルしか取れなかった場合は「音なし」❌
+const BEAT_MIN_SAMPLES = 4;
+
 function evaluateBeat() {
   if (currentIndex >= practiceNotes.length) return;
   const entry    = practiceNotes[currentIndex];
   const noteData = scalesData.notes[entry.note];
   const statusEl = document.getElementById('resultStatus');
 
-  if (detectedFreqNow && detectedFreqNow > 0) {
-    const cents = 1200 * Math.log2(detectedFreqNow / noteData.freq);
-    if (Math.abs(cents) <= correctCents) {
-      statusEl.textContent = '✅';
-      statusEl.className   = 'result-status correct';
-      notesCorrect++;
-      practiceResults.push({ note: entry.note, string: entry.string, outcome: 'correct', cents });
-    } else {
-      statusEl.textContent = '❌';
-      statusEl.className   = 'result-status wrong';
-      practiceResults.push({ note: entry.note, string: entry.string, outcome: 'wrong', cents });
-    }
-  } else {
+  // cents は表示・ログ用に「最後に検出された周波数」から計算
+  const centsForLog = detectedFreqNow
+    ? 1200 * Math.log2(detectedFreqNow / noteData.freq) : null;
+
+  if (beatSampleTotal < BEAT_MIN_SAMPLES) {
+    // サンプルが少なすぎる＝ほぼ無音
     statusEl.textContent = '❌ 音なし';
     statusEl.className   = 'result-status wrong';
     practiceResults.push({ note: entry.note, string: entry.string, outcome: 'wrong', cents: null });
+  } else if (beatSampleCorrect / beatSampleTotal >= BEAT_RATIO_THRESHOLD) {
+    statusEl.textContent = '✅';
+    statusEl.className   = 'result-status correct';
+    notesCorrect++;
+    practiceResults.push({ note: entry.note, string: entry.string, outcome: 'correct', cents: centsForLog });
+  } else if ((beatSampleCorrect + beatSampleClose) / beatSampleTotal >= BEAT_RATIO_THRESHOLD) {
+    statusEl.textContent = '△';
+    statusEl.className   = 'result-status close';
+    practiceResults.push({ note: entry.note, string: entry.string, outcome: 'close', cents: centsForLog });
+  } else {
+    statusEl.textContent = '❌';
+    statusEl.className   = 'result-status wrong';
+    practiceResults.push({ note: entry.note, string: entry.string, outcome: 'wrong', cents: centsForLog });
   }
 
   currentIndex++;
-  detectedFreqNow = null;
+  beatSampleCorrect = 0;
+  beatSampleClose   = 0;
+  beatSampleTotal   = 0;
+  detectedFreqNow   = null;
 }
 
 // クリック音（Web Audio API）
@@ -1415,7 +1442,8 @@ async function completePractice() {
       scale: scaleName, direction: dirLabel, mode,
       bpm, notes_correct: notesCorrect, notes_total: practiceNotes.length,
       note_results: practiceResults,
-      phase: subjectProtocolActive ? subjectStagePhase : 'practice'
+      phase: subjectProtocolActive ? subjectStagePhase : 'practice',
+      ...(subjectNextDayOffset > 0 ? { day_offset: subjectNextDayOffset } : {})
     });
     addHistoryItem(entry);
   }
@@ -1426,6 +1454,8 @@ async function completePractice() {
   document.getElementById('retryBtn').style.display         = '';
   document.getElementById('verifyModeContinueBtn').style.display        = 'none';
   document.getElementById('subjectSelfPracticeReadyBtn').style.display  = 'none';
+  document.getElementById('subjectAdvanceBtn').style.display            = 'none';
+  subjectAdvanceAction = null;
   // 間違えた音がある場合のみ「間違えた音だけ練習」ボタンを表示（被験者プロトコル中は不要）
   const hasWrongNotes = practiceResults.some(r => r.outcome !== 'correct');
   document.getElementById('weakNoteRetryBtn').style.display =
@@ -1515,7 +1545,7 @@ function handleSubjectBaselineComplete(scaleName, dirLabel, karaokeScore) {
     showVerifyModeContinueBtn(proceedToPractice);
     return;
   }
-  subjectAutoAdvanceTimer = setTimeout(proceedToPractice, 2200);
+  showSubjectAdvanceBtn(proceedToPractice, '▶ 練習に進む');
 }
 
 // 被験者アカウントの、テスト演奏（test）1回ぶんの合否判定。
@@ -1558,26 +1588,26 @@ function judgeSubjectTempoAttempt(scaleName, dirLabel, karaokeScore) {
   if (isLastStep) {
     subjectRoadmapIndex++;
     advanceSubjectProgress();
-    subjectAutoAdvanceTimer = setTimeout(showSubjectRoadmapComplete, 2200);
+    showSubjectAdvanceBtn(showSubjectRoadmapComplete, '🎉 完了を確認する');
     return;
   }
 
   if (sessionEnd) {
-    subjectAutoAdvanceTimer = setTimeout(async () => {
+    showSubjectAdvanceBtn(async () => {
       subjectRoadmapIndex++;
       await advanceSubjectProgress();
       showSubjectSessionEndScreen();
-    }, 2200);
+    }, '▶ 次へ進む');
     return;
   }
 
-  subjectAutoAdvanceTimer = setTimeout(async () => {
+  showSubjectAdvanceBtn(async () => {
     subjectRoadmapIndex++;
     await advanceSubjectProgress();
     subjectStagePhase = 'baseline';
     applySubjectRoadmapStep();
     returnToSubjectSetupScreen();
-  }, 2200);
+  }, '▶ 次の音階へ');
 }
 
 // 被験者プロトコル中（本物の被験者／管理者の検証モード）は、通常のモード表示の前に
@@ -1806,7 +1836,9 @@ function renderResultDetail(mode) {
     const noteData = scalesData.notes[r.note];
     const octave   = r.note.match(/\d+$/)?.[0] || '';
     const centsStr = r.cents == null ? '' : `${r.cents > 0 ? '+' : ''}${Math.round(r.cents)}`;
-    const subText  = r.outcome === 'retry' ? 'やり直し' : (r.cents == null ? '音なし' : centsStr);
+    const subText  = r.outcome === 'retry' ? 'やり直し' :
+                     r.outcome === 'close' ? `△ ${centsStr}` :
+                     (r.cents == null ? '音なし' : centsStr);
 
     return `<div class="result-chip ${r.outcome}" title="${r.string}">
       <span class="result-chip-label">${noteData.label}${octave}</span>
@@ -1817,6 +1849,7 @@ function renderResultDetail(mode) {
   const legend = mode === 'tempo'
     ? `<div class="result-legend">
          <span><i class="dot correct"></i>正解 ${practiceResults.filter(r => r.outcome === 'correct').length}</span>
+         <span><i class="dot close"></i>惜しい ${practiceResults.filter(r => r.outcome === 'close').length}</span>
          <span><i class="dot wrong"></i>不正解 ${practiceResults.filter(r => r.outcome === 'wrong').length}</span>
        </div>`
     : `<div class="result-legend">
@@ -3309,6 +3342,25 @@ document.getElementById('subjectWeakNoteBannerDismissBtn').addEventListener('cli
   document.getElementById('subjectWeakNoteBanner').style.display = 'none';
 });
 
+// 「次へ進む」ボタン（被験者モードの結果詳細確認後に押す）
+document.getElementById('subjectAdvanceBtn').addEventListener('click', () => {
+  document.getElementById('subjectAdvanceBtn').style.display = 'none';
+  if (subjectAdvanceAction) {
+    const action = subjectAdvanceAction;
+    subjectAdvanceAction = null;
+    action();
+  }
+});
+
+// 「翌日分を今日練習する」ボタン：練習記録の日付を+1日してそのまま次ステップへ進む
+document.getElementById('subjectContinueNextDayBtn').addEventListener('click', () => {
+  subjectNextDayOffset++;
+  document.getElementById('subjectSessionEndInfo').style.display = 'none';
+  subjectStagePhase = 'baseline';
+  applySubjectRoadmapStep();
+  returnToSubjectSetupScreen();
+});
+
 // 検証モード専用：実際に演奏せず、各画面・合否パターンをすぐ確認するためのスキップボタン
 // （練習設定画面と、練習中の画面の両方に同じボタンがあるので、まとめて登録する）
 [
@@ -3482,6 +3534,14 @@ function showSubjectRoadmapComplete() {
   document.getElementById('startBtn').style.display = 'none';
 }
 
+// 被験者モードの結果画面に「次へ進む」ボタンを表示して、押したときに action を実行する
+function showSubjectAdvanceBtn(action, label = '▶ 次へ進む') {
+  subjectAdvanceAction = action;
+  const btn = document.getElementById('subjectAdvanceBtn');
+  btn.textContent   = label;
+  btn.style.display = '';
+}
+
 // 今日のセッション終了画面を表示する（session_end='yes' のステップ完了後）
 function showSubjectSessionEndScreen() {
   document.getElementById('practiceCard').style.display    = 'none';
@@ -3496,6 +3556,10 @@ function showSubjectSessionEndScreen() {
   document.getElementById('subjectSessionEndDesc').innerHTML =
     `ペア${epPair} · Day ${epDay} の練習が完了しました。<br>次回またログインして続きを練習してください。`;
   document.getElementById('startBtn').style.display = 'none';
+
+  // 次のステップが残っている場合のみ「翌日分を今日練習する」ボタンを表示
+  const hasNextStep = subjectRoadmapIndex < subjectRoadmapSteps.length;
+  document.getElementById('subjectContinueNextDayBtn').style.display = hasNextStep ? '' : 'none';
 }
 
 // 楽譜（音の並び）をプレビューオーバーレイで表示する（事前演奏の前に確認できる）
