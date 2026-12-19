@@ -153,6 +153,7 @@ def init_db():
             'subject_step_index': "ALTER TABLE profiles ADD COLUMN subject_step_index INTEGER NOT NULL DEFAULT 0",
             'has_seen_tutorial':  "ALTER TABLE profiles ADD COLUMN has_seen_tutorial TEXT NOT NULL DEFAULT 'no'",
             'subject_stage_phase': "ALTER TABLE profiles ADD COLUMN subject_stage_phase TEXT NOT NULL DEFAULT 'baseline'",
+            'cohort':        "ALTER TABLE profiles ADD COLUMN cohort TEXT NOT NULL DEFAULT 'active'",
         }
         for col, ddl in profile_migrations.items():
             if col not in existing_profile_cols:
@@ -583,6 +584,11 @@ def create_profile():
         if with_practice not in ('yes', 'no'):
             return jsonify({'error': 'with_practiceはyesかnoで指定してください'}), 400
 
+        # コホート（データセット）：'active'=本実験 / 'legacy'=予備実験
+        cohort = data.get('cohort', 'active')
+        if cohort not in ('active', 'legacy'):
+            cohort = 'active'
+
         # 4音階（ペア1×2音階 + ペア2×2音階）を受け取る。未指定ならDBから自動選択
         scales_in = data.get('scales')
         if scales_in and isinstance(scales_in, list) and len(scales_in) == 4:
@@ -630,8 +636,8 @@ def create_profile():
     try:
         with sqlite3.connect(DB_PATH) as conn:
             cur = conn.execute(
-                'INSERT INTO profiles (name, created_at, password_hash, role, is_subject) VALUES (?, ?, ?, ?, ?)',
-                (name, created_at, generate_password_hash(password), new_role, new_is_subject)
+                'INSERT INTO profiles (name, created_at, password_hash, role, is_subject, cohort) VALUES (?, ?, ?, ?, ?, ?)',
+                (name, created_at, generate_password_hash(password), new_role, new_is_subject, cohort if is_admin_request and account_type != 'researcher' else 'active')
             )
             profile_id = cur.lastrowid
             if roadmap_steps:
@@ -1495,7 +1501,7 @@ def viewer_subjects():
                 'phase1_scales': [s for s in phase1 if s],
                 'phase2_scales': [s for s in phase2 if s],
                 'with_practice': wp_row['with_practice'] if wp_row else 'no',
-                'is_legacy': p['id'] <= 29,
+                'is_legacy': p['cohort'] == 'legacy',
             })
     return jsonify(result)
 

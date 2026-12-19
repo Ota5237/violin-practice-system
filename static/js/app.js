@@ -4569,6 +4569,7 @@ document.getElementById('createSubjectAccountBtn').addEventListener('click', asy
   const direction    = document.querySelector('input[name="subjectDirection"]:checked').value;
   const bpm          = parseInt(document.getElementById('subjectBpmRange').value, 10);
   const with_practice = document.querySelector('input[name="subjectWithPractice"]:checked').value;
+  const cohort        = document.querySelector('input[name="subjectCohort"]:checked')?.value || 'active';
   if (!name) {
     errorEl.textContent   = '名前を入力してください';
     errorEl.style.display = 'block';
@@ -4593,7 +4594,7 @@ document.getElementById('createSubjectAccountBtn').addEventListener('click', asy
   }
 
   try {
-    const created = await createProfile(name, password, { direction, bpm, with_practice, scales });
+    const created = await createProfile(name, password, { direction, bpm, with_practice, cohort, scales });
     document.getElementById('subjectName').value     = '';
     document.getElementById('subjectPassword').value = '';
     successEl.textContent   = `「${created.name}」を作成しました`;
