@@ -1463,7 +1463,7 @@ def viewer_subjects():
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         profiles = conn.execute(
-            "SELECT id, name, subject_step_index FROM profiles WHERE is_subject='yes' ORDER BY id"
+            "SELECT id, name, subject_step_index, cohort FROM profiles WHERE is_subject='yes' ORDER BY id"
         ).fetchall()
         result = []
         for p in profiles:
