@@ -1454,7 +1454,8 @@ async function completePractice() {
   document.getElementById('retryBtn').style.display         = '';
   document.getElementById('verifyModeContinueBtn').style.display        = 'none';
   document.getElementById('subjectSelfPracticeReadyBtn').style.display  = 'none';
-  document.getElementById('subjectAdvanceBtn').style.display            = 'none';
+  const _advBtn = document.getElementById('subjectAdvanceBtn');
+  if (_advBtn) _advBtn.style.display = 'none';
   subjectAdvanceAction = null;
   // 間違えた音がある場合のみ「間違えた音だけ練習」ボタンを表示（被験者プロトコル中は不要）
   const hasWrongNotes = practiceResults.some(r => r.outcome !== 'correct');
@@ -3538,8 +3539,13 @@ function showSubjectRoadmapComplete() {
 function showSubjectAdvanceBtn(action, label = '▶ 次へ進む') {
   subjectAdvanceAction = action;
   const btn = document.getElementById('subjectAdvanceBtn');
-  btn.textContent   = label;
-  btn.style.display = '';
+  if (btn) {
+    btn.textContent   = label;
+    btn.style.display = '';
+  } else {
+    // ボタンが存在しない環境では即時実行（旧HTML互換）
+    action();
+  }
 }
 
 // 今日のセッション終了画面を表示する（session_end='yes' のステップ完了後）
@@ -3559,7 +3565,8 @@ function showSubjectSessionEndScreen() {
 
   // 次のステップが残っている場合のみ「翌日分を今日練習する」ボタンを表示
   const hasNextStep = subjectRoadmapIndex < subjectRoadmapSteps.length;
-  document.getElementById('subjectContinueNextDayBtn').style.display = hasNextStep ? '' : 'none';
+  const _nextDayBtn = document.getElementById('subjectContinueNextDayBtn');
+  if (_nextDayBtn) _nextDayBtn.style.display = hasNextStep ? '' : 'none';
 }
 
 // 楽譜（音の並び）をプレビューオーバーレイで表示する（事前演奏の前に確認できる）
