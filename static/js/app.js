@@ -111,6 +111,7 @@ let beatSampleTotal   = 0;   // 今の拍でマイクが検出できたサンプ
 let practiceResults = []; // 結果画面の詳細表示用：今回の練習で音ごとに何が起きたかの記録
 let currentNoteMissed = false; // 1音ずつモードで、今の音を一発で取れず「惜しい/ズレ大」を経由したか
 let showCurrentGlow = true; // 音符トラックの「今弾く音」の光り方を出すかどうか（テンポモードのカウントダウン中はfalseにする）
+let subjectNoPractice = false; // アプリ練習なしの被験者：測定中も楽譜を光らせない
 
 // 1音ずつモード「保持判定」（管理者用の追加機能）
 // 一瞬正解範囲に入っただけで次に進むのではなく、STEP_HOLD_REQUIRED_MS分だけ
@@ -588,7 +589,7 @@ function startTempoMode(bpmOverride) {
         if (_tempoSession !== mySession) return;
         countdownEl.style.display = 'none';
         isPracticing = true;
-        showCurrentGlow = true;
+        showCurrentGlow = !subjectNoPractice;
         showCurrentNote();
         flashMetronome(pendulumLeft, true);
         scheduleMetronomeSweep(pendulumLeft, intervalMs);
@@ -3415,6 +3416,7 @@ function renderRoadmapTrack(containerId) {
 function applySubjectRoadmapStep() {
   const step = subjectRoadmapSteps[subjectRoadmapIndex];
   const noPractice = step && step.with_practice === 'no';
+  subjectNoPractice = !!noPractice;
 
   // 支援なしステップで誤って practice フェーズになっていたら test に補正する
   if (noPractice && subjectStagePhase === 'practice') {
