@@ -1261,17 +1261,19 @@ function renderNoteTrackStaff() {
     return s;
   };
   let bracketSvg = '';
-  for (let bi = 0; bi < practiceNotes.length - 1; bi++) {
-    const s1 = toSemi(practiceNotes[bi].note);
-    const s2 = toSemi(practiceNotes[bi + 1].note);
-    if (s1 === null || s2 === null || Math.abs(s2 - s1) !== 1) continue;
-    const bx1 = bi * slot - 7 - 5;
-    const bx2 = (bi + 1) * slot + 7 + 5;
-    const by1 = Math.min(staffY(staffOffset(practiceNotes[bi].note)), staffY(staffOffset(practiceNotes[bi + 1].note))) - 5.5 - 5;
-    const by2 = Math.max(staffY(staffOffset(practiceNotes[bi].note)), staffY(staffOffset(practiceNotes[bi + 1].note))) + 5.5 + 5;
-    const bw = bx2 - bx1, bh = by2 - by1;
-    const br = Math.min(10, bw / 2, bh / 2);
-    bracketSvg += `<rect x="${bx1.toFixed(1)}" y="${by1.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${br}" ry="${br}" fill="rgba(255,140,0,0.22)" stroke="rgba(220,100,0,0.45)" stroke-width="1"/>`;
+  if (!subjectNoPractice) {
+    for (let bi = 0; bi < practiceNotes.length - 1; bi++) {
+      const s1 = toSemi(practiceNotes[bi].note);
+      const s2 = toSemi(practiceNotes[bi + 1].note);
+      if (s1 === null || s2 === null || Math.abs(s2 - s1) !== 1) continue;
+      const bx1 = bi * slot - 7 - 5;
+      const bx2 = (bi + 1) * slot + 7 + 5;
+      const by1 = Math.min(staffY(staffOffset(practiceNotes[bi].note)), staffY(staffOffset(practiceNotes[bi + 1].note))) - 5.5 - 5;
+      const by2 = Math.max(staffY(staffOffset(practiceNotes[bi].note)), staffY(staffOffset(practiceNotes[bi + 1].note))) + 5.5 + 5;
+      const bw = bx2 - bx1, bh = by2 - by1;
+      const br = Math.min(10, bw / 2, bh / 2);
+      bracketSvg += `<rect x="${bx1.toFixed(1)}" y="${by1.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${br}" ry="${br}" fill="rgba(255,140,0,0.22)" stroke="rgba(220,100,0,0.45)" stroke-width="1"/>`;
+    }
   }
 
   // 縦線（4音ごと）
@@ -1348,6 +1350,7 @@ function updateNoteTrackView() {
   document.querySelectorAll('.staff-note').forEach((chip, i) => {
     chip.classList.toggle('done', i < currentIndex);
     chip.classList.toggle('current', showCurrentGlow && i === currentIndex);
+    chip.classList.toggle('current-pos', i === currentIndex);
   });
 }
 

@@ -680,12 +680,19 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 #listeningManualHint { margin-top: -4px; }
 #listeningPlayNoteBtn { display: block; margin: 0 auto 16px; }
 
+@keyframes playhead-pulse {
+  0%   { opacity: 0.5; box-shadow: 0 0 4px 2px rgba(212, 162, 78, 0.25); width: 2px; }
+  50%  { opacity: 1;   box-shadow: 0 0 10px 4px rgba(212, 162, 78, 0.55); width: 3px; }
+  100% { opacity: 0.5; box-shadow: 0 0 4px 2px rgba(212, 162, 78, 0.25); width: 2px; }
+}
 .note-playhead {
   position: absolute;
   top: 0; bottom: 0; left: 25%;
   width: 2px;
-  background: linear-gradient(180deg, transparent, var(--gold), transparent);
-  opacity: 0.6;
+  background: linear-gradient(180deg, transparent 5%, var(--gold) 40%, var(--gold) 60%, transparent 95%);
+  animation: playhead-pulse 1s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 3;
 }
 
 .staff-svg { display: block; }
@@ -698,7 +705,16 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* 【五線譜表示】音符1つぶんのSVGグループ */
 .staff-note {
-  transition: opacity 0.3s, transform 0.3s;
+  transition: opacity 0.3s;
+}
+
+/* 現在弾く音符のパルス（練習あり・なし共通） */
+@keyframes note-pulse {
+  from { transform: scale(1); }
+  to   { transform: scale(1.22); }
+}
+.staff-note.current-pos {
+  animation: note-pulse 0.5s ease-in-out infinite alternate;
 }
 
 .note-ledger { stroke: #aaa; stroke-width: 1.5; }
