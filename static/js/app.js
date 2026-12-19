@@ -3343,7 +3343,7 @@ document.getElementById('subjectWeakNoteBannerDismissBtn').addEventListener('cli
 });
 
 // 「次へ進む」ボタン（被験者モードの結果詳細確認後に押す）
-document.getElementById('subjectAdvanceBtn').addEventListener('click', () => {
+document.getElementById('subjectAdvanceBtn')?.addEventListener('click', () => {
   document.getElementById('subjectAdvanceBtn').style.display = 'none';
   if (subjectAdvanceAction) {
     const action = subjectAdvanceAction;
@@ -3353,7 +3353,7 @@ document.getElementById('subjectAdvanceBtn').addEventListener('click', () => {
 });
 
 // 「翌日分を今日練習する」ボタン：練習記録の日付を+1日してそのまま次ステップへ進む
-document.getElementById('subjectContinueNextDayBtn').addEventListener('click', () => {
+document.getElementById('subjectContinueNextDayBtn')?.addEventListener('click', () => {
   subjectNextDayOffset++;
   document.getElementById('subjectSessionEndInfo').style.display = 'none';
   subjectStagePhase = 'baseline';
