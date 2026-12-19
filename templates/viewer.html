@@ -918,10 +918,6 @@ async function loadIndividual(pid) {
       <h2>事前→事後 連続推移</h2>
       <div class="chart-wrap"><canvas id="chartIndivFlow" style="max-height:320px"></canvas></div>
     </div>
-    <div class="card">
-      <h2>練習セッション一覧</h2>
-      <div style="overflow-x:auto">${buildSessionTable(timeline)}</div>
-    </div>
   `;
 
   // タイムライン算出用: baseline/test のみ対象
@@ -980,61 +976,6 @@ async function loadIndividual(pid) {
 
 }
 
-function buildSessionTable(timeline) {
-  if (!timeline.length) return '<p class="empty">なし</p>';
-  const dirLabel = d => ({up:'上行',down:'下行',updown:'上下','上行':'上行','下行':'下行','上下':'上下'}[d]||d||'—');
-  const modeLabel = m => m==='step'?'1音ずつ':m==='tempo'?'テンポ':m||'—';
-  const accStr = r => r.notes_total > 0 ? `${r.accuracy}%` : '—';
-
-  // 日付→音階の順でグループ化
-  const dateMap = {};
-  const dateOrder = [];
-  timeline.forEach(r => {
-    const date = r.practiced_at.substring(0, 10);
-    if (!dateMap[date]) { dateMap[date] = {}; dateOrder.push(date); }
-    if (!dateMap[date][r.scale]) dateMap[date][r.scale] = {baseline:[], practice:[], test:[]};
-    const phase = ['baseline','test'].includes(r.phase) ? r.phase : 'practice';
-    dateMap[date][r.scale][phase].push(r);
-  });
-
-  let rows = '';
-  let detailId = 0;
-  dateOrder.forEach((date, di) => {
-    if (di > 0) rows += '<tr class="date-sep"><td colspan="4"></td></tr>';
-    rows += `<tr class="date-header"><td colspan="4">${date}</td></tr>`;
-    const scaleMap = dateMap[date];
-    Object.keys(scaleMap).forEach(scale => {
-      const { baseline, practice, test } = scaleMap[scale];
-      const did = 'detail-' + (detailId++);
-
-      // サマリー行（閉じた状態は音階名のみ）
-      rows += `<tr class="scale-row" onclick="toggleDetail('${did}')">
-        <td colspan="2" class="scale-summary-cell">
-          <span class="expand-icon" id="icon-${did}">▼</span>
-          <strong>${scale}</strong>
-        </td>
-      </tr>`;
-
-      // 詳細行（非表示・縦向きリスト）
-      const phaseLabel = {baseline:'事前',test:'事後',practice:'練習',free:'自由'};
-      const allRecords = [...baseline, ...practice, ...test];
-      const detailRows = allRecords.map(r => {
-        const badge = `<span class="badge badge-${r.phase}">${phaseLabel[r.phase]||r.phase}</span>`;
-        const menu = `${dirLabel(r.direction)}　${modeLabel(r.mode)}${r.bpm ? ' BPM'+r.bpm : ''}`;
-        const detail = r.notes_total > 0 ? `${r.accuracy}%　(${r.notes_correct}/${r.notes_total}音)` : '—';
-        return `<tr class="detail-row">
-          <td style="padding-left:28px">${badge}</td>
-          <td colspan="1">${menu}</td>
-          <td>${detail}</td>
-        </tr>`;
-      }).join('');
-      rows += `<tbody id="${did}" class="detail-body">${detailRows}</tbody>`;
-    });
-  });
-  return `<table class="data-table session-grouped">
-    <tbody>${rows}</tbody>
-  </table>`;
-}
 
 // ─── 初期化 ──────────────────────────────────────────────────────────
 (async () => {
